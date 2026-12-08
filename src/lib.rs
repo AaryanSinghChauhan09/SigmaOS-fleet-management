@@ -1,240 +1,194 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-fleet-management: fleet management component model.
+//! SigmaOS-fleet-management — component fleet inventory.
 //!
-//! Real implementation: managements, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! Scans a fleet root (e.g. ~/sigmaos-work) for SigmaOS-*
+//! component repos, classifies implementation state (real vs
+//! stub vs empty), checks git cleanliness, and reports coverage.
 
-use std::collections::BTreeMap;
-use std::fmt;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Management {
-    pub id: String,
+/// A fleet component repo.
+#[derive(Debug, Clone)]
+pub struct Component {
     pub name: String,
-    pub kind: String,
-    pub detail: String,
+    pub path: PathBuf,
+    pub lib_lines: usize,
+    pub state: ImplState,
+    pub git_clean: Option<bool>,
+    pub has_tests: bool,
+    pub has_clippy_clean: bool, // can't know without running; placeholder=false
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ImplState {
+    Empty,
+    Stub,
+    Partial,
+    Real,
 }
 
-#[derive(Debug)]
-pub enum FleetManagementError {
-    EmptyManagementName,
-    DuplicateManagement(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
+/// Count non-empty, non-comment lines in a Rust file (rough impl size).
+pub fn count_code_lines(path: &Path) -> usize {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return 0;
+    };
+    text.lines()
+        .map(str::trim)
+        .filter(|l| {
+            !l.is_empty() && !l.starts_with("//") && !l.starts_with("/*") && !l.starts_with("*")
+        })
+        .count()
 }
 
-impl fmt::Display for FleetManagementError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyManagementName => write!(f, "management name must not be empty"),
-            Self::DuplicateManagement(id) => write!(f, "duplicate management {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
-        }
+/// Classify a lib.rs by size heuristics.
+pub fn classify(lines: usize) -> ImplState {
+    match lines {
+        0..=10 => ImplState::Empty,
+        11..=60 => ImplState::Stub,
+        61..=200 => ImplState::Partial,
+        _ => ImplState::Real,
     }
 }
 
-impl std::error::Error for FleetManagementError {}
-
-pub struct FleetManagement {
-    pub name: String,
-    managements: BTreeMap<String, Management>,
-    events: BTreeMap<String, Event>,
+/// Does lib.rs contain #[cfg(test)] or #[test]?
+pub fn has_tests(path: &Path) -> bool {
+    std::fs::read_to_string(path)
+        .map(|t| t.contains("#[test]") || t.contains("# [test]"))
+        .unwrap_or(false)
 }
 
-impl FleetManagement {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            managements: BTreeMap::new(),
-            events: BTreeMap::new(),
-        }
+/// Scan one component dir.
+pub fn scan_component(dir: &Path) -> Option<Component> {
+    let name = dir.file_name()?.to_string_lossy().to_string();
+    if !name.starts_with("SigmaOS-") {
+        return None;
     }
+    let lib = dir.join("src/lib.rs");
+    let lines = count_code_lines(&lib);
+    let state = classify(lines);
+    // git cleanliness
+    let git_clean = if dir.join(".git").exists() {
+        std::process::Command::new("git")
+            .args(["-C"])
+            .arg(dir)
+            .args(["status", "--porcelain"])
+            .output()
+            .ok()
+            .map(|o| o.stdout.is_empty())
+    } else {
+        None
+    };
+    Some(Component {
+        name,
+        path: dir.to_path_buf(),
+        lib_lines: lines,
+        state,
+        git_clean,
+        has_tests: has_tests(&lib),
+        has_clippy_clean: false,
+    })
+}
 
-    pub fn add_management(&mut self, item: Management) -> Result<(), FleetManagementError> {
-        if item.name.trim().is_empty() {
-            return Err(FleetManagementError::EmptyManagementName);
-        }
-        let id = item.id.clone();
-        if self.managements.contains_key(&id) {
-            return Err(FleetManagementError::DuplicateManagement(id.clone()));
-        }
-        self.managements.insert(id, item);
-        Ok(())
-    }
-
-    pub fn management_count(&self) -> usize {
-        self.managements.len()
-    }
-
-    pub fn get_management(&self, id: &str) -> Option<&Management> {
-        self.managements.get(id)
-    }
-
-    pub fn add_event(&mut self, event: Event) -> Result<(), FleetManagementError> {
-        if event.subject.trim().is_empty() {
-            return Err(FleetManagementError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn managements(&self) -> impl Iterator<Item = &Management> {
-        self.managements.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.managements.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(path: &std::path::Path) -> Result<Self, FleetManagementError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(FleetManagementError::Io(e)),
-        };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || FleetManagementError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_management(Management {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
-                }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
-                }
-                _ => return Err(bad()),
+/// Scan a fleet root.
+pub fn scan_fleet(root: &Path) -> Vec<Component> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(root) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if let Some(c) = scan_component(&p) {
+                out.push(c);
             }
         }
-        Ok(store)
     }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// Fleet summary counts by state.
+pub fn summarize(comps: &[Component]) -> (usize, usize, usize, usize) {
+    let mut counts = [0usize; 4];
+    for c in comps {
+        counts[match c.state {
+            ImplState::Empty => 0,
+            ImplState::Stub => 1,
+            ImplState::Partial => 2,
+            ImplState::Real => 3,
+        }] += 1;
+    }
+    (counts[0], counts[1], counts[2], counts[3])
+}
+
+/// Components needing attention: stubs/partials without tests.
+pub fn needs_work(comps: &[Component]) -> Vec<&Component> {
+    comps
+        .iter()
+        .filter(|c| matches!(c.state, ImplState::Stub | ImplState::Partial) && !c.has_tests)
+        .collect()
+}
+
+/// Dirty repos.
+pub fn dirty(comps: &[Component]) -> Vec<&Component> {
+    comps
+        .iter()
+        .filter(|c| c.git_clean == Some(false))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    fn sample_management(id: &str, name: &str) -> Management {
-        Management {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    #[test]
+    fn classify_states() {
+        assert_eq!(classify(0), ImplState::Empty);
+        assert_eq!(classify(30), ImplState::Stub);
+        assert_eq!(classify(100), ImplState::Partial);
+        assert_eq!(classify(500), ImplState::Real);
     }
 
     #[test]
-    fn test_create() {
-        let m = FleetManagement::new("FleetManagement");
-        assert_eq!(m.name, "FleetManagement");
-        assert_eq!(m.management_count(), 0);
-        assert_eq!(m.event_count(), 0);
+    fn scan_fixture() {
+        let d = std::env::temp_dir().join(format!("fleet-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let comp = d.join("SigmaOS-testcomp");
+        fs::create_dir_all(comp.join("src")).unwrap();
+        fs::write(comp.join("src/lib.rs"),
+            "// SPDX\n//! docs\n\npub fn a() -> u32 { 1 }\npub fn b() -> u32 { 2 }\npub fn c() -> u32 { 3 }\npub fn d() -> u32 { 4 }\npub fn e() -> u32 { 5 }\npub fn f() -> u32 { 6 }\npub fn g() -> u32 { 7 }\npub fn h() -> u32 { 8 }\npub fn i() -> u32 { 9 }\npub fn j() -> u32 { 10 }\npub fn k() -> u32 { 11 }\npub fn l() -> u32 { 12 }\n\n#[cfg(test)]\nmod t { #[test] fn x() {} }\n").unwrap();
+        let c = scan_component(&comp).unwrap();
+        assert_eq!(c.name, "SigmaOS-testcomp");
+        assert_eq!(c.state, ImplState::Stub); // few code lines
+        assert!(c.has_tests);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
-    fn test_add_management() {
-        let mut m = FleetManagement::new("FleetManagement");
-        m.add_management(sample_management("a1", "Alpha")).unwrap();
-        assert_eq!(m.management_count(), 1);
-        assert!(m.get_management("a1").is_some());
-    }
-
-    #[test]
-    fn test_empty_name_rejected() {
-        let mut m = FleetManagement::new("FleetManagement");
-        assert!(m.add_management(sample_management("x", "   ")).is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = FleetManagement::new("FleetManagement");
-        m.add_management(sample_management("x", "One")).unwrap();
-        assert!(m.add_management(sample_management("x", "Two")).is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = FleetManagement::new("FleetManagement");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
-        };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+    fn summary_counts() {
+        let comps = vec![
+            Component {
+                name: "a".into(),
+                path: PathBuf::from("/x"),
+                lib_lines: 500,
+                state: ImplState::Real,
+                git_clean: Some(true),
+                has_tests: true,
+                has_clippy_clean: false,
+            },
+            Component {
+                name: "b".into(),
+                path: PathBuf::from("/y"),
+                lib_lines: 30,
+                state: ImplState::Stub,
+                git_clean: Some(false),
+                has_tests: false,
+                has_clippy_clean: false,
+            },
+        ];
+        let (e, s, p, r) = summarize(&comps);
+        assert_eq!((e, s, p, r), (0, 1, 0, 1));
+        assert_eq!(needs_work(&comps).len(), 1);
+        assert_eq!(dirty(&comps).len(), 1);
     }
 }

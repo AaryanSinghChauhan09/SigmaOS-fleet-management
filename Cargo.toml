@@ -8,3 +8,7 @@ description = "SigmaOS fleet-management component - cloud"
 [lib]
 name = "fleet_management"
 path = "src/lib.rs"
+
+[[bin]]
+name = "SigmaOS-fleet-management"
+path = "src/main.rs"
