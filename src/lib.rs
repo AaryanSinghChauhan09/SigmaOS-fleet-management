@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-fleet-management — component fleet inventory.
 //!
 //! Scans a fleet root (e.g. ~/sigmaos-work) for SigmaOS-*

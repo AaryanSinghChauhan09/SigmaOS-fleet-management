@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use fleet_management::*;
 use std::path::Path;
 
