@@ -1,6 +1,6 @@
 ---
 name: sigmaos-fleet-management-maintenance
-description: Maintain SigmaOS-fleet-management (system): Fleet Management
+description: "Maintain SigmaOS-fleet-management (system): Fleet Management"
 ---
 
 # SigmaOS-fleet-management Maintenance & Parity Skill
