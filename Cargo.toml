@@ -3,7 +3,7 @@ name = "SigmaOS-fleet-management"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS fleet-management component - cloud"
+description = "Fleet Management"
 
 [lib]
 name = "fleet_management"
