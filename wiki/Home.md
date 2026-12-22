@@ -1,10 +1,10 @@
 # SigmaOS-fleet-management
 
-Fleet Management
+Component fleet inventory.
 
 ## Overview
 
-`SigmaOS-fleet-management` — Fleet Management. It follows the fleet-wide
+`SigmaOS-fleet-management` — Component fleet inventory.. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 

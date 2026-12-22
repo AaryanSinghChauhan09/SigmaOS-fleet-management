@@ -1,6 +1,6 @@
 # SigmaOS-fleet-management Component Wiki
 
-Fleet Management
+Component fleet inventory.
 
 ## Component contract
 

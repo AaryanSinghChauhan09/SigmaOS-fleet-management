@@ -3,7 +3,7 @@ name = "SigmaOS-fleet-management"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "Fleet Management"
+description = "Component fleet inventory."
 upstream = []
 
 [contract]

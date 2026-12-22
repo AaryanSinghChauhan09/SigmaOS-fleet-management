@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** Fleet Management
+- **Description:** Component fleet inventory.
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-fleet-management` · Version `0.1.0` · Kind `cloud` · Category `Cloud`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

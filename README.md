@@ -1,6 +1,6 @@
 # SigmaOS-fleet-management
 
-- **Description:** Fleet Management
+- **Description:** Component fleet inventory.
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~224 non-empty LOC
 - **Tests:** `tests/` present
