@@ -4,7 +4,7 @@ Fleet Management
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `SigmaOS-fleet-management`, `sigmaos-fleet-management`
 - **Maturity:** Implemented
 - **Language:** rust
 
