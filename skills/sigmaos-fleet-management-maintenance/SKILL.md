@@ -20,7 +20,7 @@ Use this skill whenever modifying `SigmaOS-fleet-management` code, tests, manife
 | **Language** | rust |
 | **License** | GPL-3.0-or-later |
 | **Tier** | Tier 2 |
-| **Provides** | "component" |
+| **Provides** | "SigmaOS-fleet-management", "sigmaos-fleet-management" |
 | **Depends on** | None declared |
 
 ## 2. Current Status
